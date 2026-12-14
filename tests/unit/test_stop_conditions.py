@@ -391,16 +391,49 @@ def test_consecutive_out_of_range_open_upper_bound():
     assert cond.streak == 0
 
 
-def test_consecutive_out_of_range_above_end_unix_is_out_of_range():
+def test_consecutive_out_of_range_newer_than_end_never_fires():
+    """Posts newer than end_unix mean the window isn't reached yet. However
+    many there are, they must not stop a backwards crawl."""
     cond = ConsecutiveOutOfRange(max_streak=2)
     state = StopState(
         start_unix=1_700_000_000,
         end_unix=1_701_000_000,
+        batch_creation_times=[1_900_000_000 - i for i in range(1000)],  # all above end
+    )
+    assert cond.evaluate(state) is None
+    assert cond.streak == 0
+
+
+def test_consecutive_out_of_range_newer_posts_neither_reset_nor_count():
+    """A newer-than-end post between below-window posts is skipped: it
+    doesn't reset the streak (it isn't in range) or add to it."""
+    cond = ConsecutiveOutOfRange(max_streak=3)
+    state = StopState(
+        start_unix=1_700_000_000,
+        end_unix=1_701_000_000,
         batch_creation_times=[
-            1_900_000_000,  # above end → out (streak=1)
-            1_900_000_001,  # above end → out (streak=2) → fires
+            1_500_000_000,  # below start (streak=1)
+            1_900_000_000,  # above end → skipped
+            1_500_000_001,  # below start (streak=2)
+            1_900_000_001,  # above end → skipped
+            1_500_000_002,  # below start (streak=3) → fires
         ],
     )
+    assert cond.evaluate(state) == 'consecutive_out_of_range'
+
+
+def test_consecutive_out_of_range_backwards_chain_reaches_window():
+    """The bug this guards against: a busy group's feed starts far above the
+    window. The crawl must walk through every newer post, collect the window,
+    and only stop once it is below start_unix."""
+    cond = ConsecutiveOutOfRange(max_streak=3)
+    newer = [1_900_000_000 - i for i in range(600)]  # 600 posts after the window
+    in_window = [1_700_900_000, 1_700_500_000, 1_700_100_000]
+    older = [1_600_000_000, 1_599_999_999]
+    state = StopState(start_unix=1_700_000_000, end_unix=1_701_000_000, batch_creation_times=newer + in_window + older)
+    assert cond.evaluate(state) is None  # 2 below-window posts so far
+    assert cond.streak == 2
+    state = StopState(start_unix=1_700_000_000, end_unix=1_701_000_000, batch_creation_times=[1_599_999_998])
     assert cond.evaluate(state) == 'consecutive_out_of_range'
 
 

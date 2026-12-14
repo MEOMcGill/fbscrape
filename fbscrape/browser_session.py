@@ -748,8 +748,9 @@ class BrowserSession:
                   - `"RECENT_ACTIVITY"` — sorts by most recent comment /
                     reaction; treated as non-chronological.
                 Other values may be accepted by FB silently.
-            max_consecutive_out_of_range: N posts in a row outside
-                `[start_unix, end_unix]` → bail with `consecutive_out_of_range`.
+            max_consecutive_out_of_range: N posts in a row older than
+                `start_unix` → bail with `consecutive_out_of_range`. Posts
+                newer than `end_unix` are skipped: the window isn't reached yet.
                 Primary date-tail stop under non-chronological sorts; -1
                 disables.
             initial_cursor: When non-empty, the loop starts from this

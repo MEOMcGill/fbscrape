@@ -494,8 +494,9 @@ class Query:
                         "post_nav_sleep_seconds": 3.0,
                         "request_timeout_ms": 30000,
                         "max_no_progress_streak": 30,
-                        # N posts in a row outside [start_unix, end_unix] →
-                        # bail with `consecutive_out_of_range`. Primary
+                        # N posts in a row older than start_unix →
+                        # bail with `consecutive_out_of_range` (posts newer
+                        # than end_unix are skipped). Primary
                         # date-tail stop on non-chronological sorts (TOP_POSTS,
                         # RECENT_ACTIVITY) where `oldest_in_batch < start` is
                         # unreliable. Kept enabled on CHRONOLOGICAL too as

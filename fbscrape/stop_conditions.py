@@ -314,11 +314,18 @@ class GraphQLError:
 
 
 class ConsecutiveOutOfRange:
-    """Bail after N posts in a row fall outside `[start_unix, end_unix]`.
+    """Bail after N posts in a row are OLDER than `start_unix`.
 
     For non-chronological sorts where `OldestInBatchBelowStartDate` is
-    unreliable. Counts per-post across batch boundaries; untimed posts
-    are skipped (neither reset nor increment).
+    unreliable. Counts per-post across batch boundaries.
+
+    Only posts below the window count. A crawl always starts at the newest
+    post and walks back, so a post newer than `end_unix` means the window has
+    not been reached yet, never that it has been passed. Counting those
+    stopped busy groups before they reached their window: with thousands of
+    posts newer than `end_unix`, every leg of a backwards chain bailed
+    "cleanly" after N of them. Posts newer than `end_unix` and untimed posts
+    are skipped (neither reset nor increment); in-range posts reset.
     """
 
     def __init__(self, max_streak: int):
@@ -329,14 +336,12 @@ class ConsecutiveOutOfRange:
         if self.max_streak <= 0:  # disabled
             return None
         for ct in state.batch_creation_times:
-            in_range = (
-                (state.start_unix is None or ct >= state.start_unix)
-                and (state.end_unix is None or ct <= state.end_unix)
-            )
-            if in_range:
-                self.streak = 0
+            if state.end_unix is not None and ct > state.end_unix:
+                continue  # window not reached yet
+            if state.start_unix is None or ct >= state.start_unix:
+                self.streak = 0  # in range
             else:
-                self.streak += 1
+                self.streak += 1  # below the window
                 if self.streak >= self.max_streak:
                     logger.info(
                         f"[hybrid] @{state.label}: {self.streak} "
@@ -452,7 +457,8 @@ def assemble_default_stop_conditions(
     `OldestInBatchBelowStartDate` + `CursorReset`. Search is excluded: its date
     bounds are server-enforced via the URL filter blob and results within the
     range are not strictly ordered, so neither condition is reliable.
-    `ConsecutiveOutOfRange` is opt-in via `params['max_consecutive_out_of_range']`.
+    `ConsecutiveOutOfRange` (posts older than the window) is opt-in via
+    `params['max_consecutive_out_of_range']`.
     Order matters — `GraphQLError` runs first so forensics dump before
     anything else interprets the response.
 
