@@ -404,6 +404,54 @@ def test_consecutive_out_of_range_above_end_unix_is_out_of_range():
     assert cond.evaluate(state) == 'consecutive_out_of_range'
 
 
+def test_consecutive_out_of_range_skipping_newer_never_fires_above_window():
+    """count_newer_than_window=False: posts newer than end_unix mean the window
+    isn't reached yet. However many there are, they must not stop the crawl."""
+    cond = ConsecutiveOutOfRange(max_streak=2, count_newer_than_window=False)
+    state = StopState(
+        start_unix=1_700_000_000,
+        end_unix=1_701_000_000,
+        batch_creation_times=[1_900_000_000 - i for i in range(1000)],  # all above end
+    )
+    assert cond.evaluate(state) is None
+    assert cond.streak == 0
+
+
+def test_consecutive_out_of_range_skipping_newer_neither_resets_nor_counts():
+    """A newer post between below-window posts is skipped: it neither resets
+    the streak (it isn't in range) nor adds to it."""
+    cond = ConsecutiveOutOfRange(max_streak=3, count_newer_than_window=False)
+    state = StopState(
+        start_unix=1_700_000_000,
+        end_unix=1_701_000_000,
+        batch_creation_times=[
+            1_500_000_000,  # below start (streak=1)
+            1_900_000_000,  # above end → skipped
+            1_500_000_001,  # below start (streak=2)
+            1_900_000_001,  # above end → skipped
+            1_500_000_002,  # below start (streak=3) → fires
+        ],
+    )
+    assert cond.evaluate(state) == 'consecutive_out_of_range'
+
+
+def test_consecutive_out_of_range_skipping_newer_reaches_past_window():
+    """The bug this guards against: a busy group's feed starts far above a
+    past window. The crawl must walk through every newer post, collect the
+    window, and stop only once it is below start_unix."""
+    cond = ConsecutiveOutOfRange(max_streak=3, count_newer_than_window=False)
+    newer = [1_900_000_000 - i for i in range(600)]  # 600 posts after the window
+    in_window = [1_700_900_000, 1_700_500_000, 1_700_100_000]
+    older = [1_600_000_000, 1_599_999_999]
+    state = StopState(start_unix=1_700_000_000, end_unix=1_701_000_000,
+                      batch_creation_times=newer + in_window + older)
+    assert cond.evaluate(state) is None  # 2 below-window posts so far
+    assert cond.streak == 2
+    state = StopState(start_unix=1_700_000_000, end_unix=1_701_000_000,
+                      batch_creation_times=[1_599_999_998])
+    assert cond.evaluate(state) == 'consecutive_out_of_range'
+
+
 # ============================================================================
 # assemble_default_stop_conditions — the matrix cells
 # ============================================================================
@@ -464,6 +512,25 @@ def test_assemble_grouptimeline_top_posts_drops_chronological_stops():
     assert "OldestInBatchBelowStartDate" not in names
     assert "CursorReset" not in names
     assert "ConsecutiveOutOfRange" in names
+    # GroupTimeline skips posts newer than the window (feed not reached yet).
+    oor = next(c for c in conds if type(c).__name__ == "ConsecutiveOutOfRange")
+    assert oor.count_newer_than_window is False
+
+
+def test_assemble_user_timeline_out_of_range_still_counts_newer_posts():
+    """Only GroupTimeline skips newer posts; other endpoints keep the
+    two-sided window when they opt in."""
+    conds = assemble_default_stop_conditions(
+        endpoint="UserTimeline", mode="hybrid", sorting_setting=None,
+        params={
+            "max_no_progress_streak": 30,
+            "max_paginations": -1,
+            "max_posts": -1,
+            "max_consecutive_out_of_range": 20,
+        },
+    )
+    oor = next(c for c in conds if type(c).__name__ == "ConsecutiveOutOfRange")
+    assert oor.count_newer_than_window is True
 
 
 def test_assemble_grouptimeline_recent_activity_treated_as_non_chronological():

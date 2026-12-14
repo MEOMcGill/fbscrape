@@ -319,16 +319,30 @@ class ConsecutiveOutOfRange:
     For non-chronological sorts where `OldestInBatchBelowStartDate` is
     unreliable. Counts per-post across batch boundaries; untimed posts
     are skipped (neither reset nor increment).
+
+    `count_newer_than_window=False` counts only posts OLDER than the window
+    and skips newer ones too. GroupTimeline uses that: the feed starts at the
+    newest post, so a post newer than `end_unix` means the window has not
+    been reached yet. Counting those stopped busy groups before their window:
+    with thousands of posts newer than the window, a crawl of a past window
+    bailed "cleanly" after N of them, having collected nothing.
     """
 
-    def __init__(self, max_streak: int):
+    def __init__(self, max_streak: int, count_newer_than_window: bool = True):
         self.max_streak = max_streak
+        self.count_newer_than_window = count_newer_than_window
         self.streak = 0
 
     def evaluate(self, state: StopState) -> str | None:
         if self.max_streak <= 0:  # disabled
             return None
         for ct in state.batch_creation_times:
+            if (
+                not self.count_newer_than_window
+                and state.end_unix is not None
+                and ct > state.end_unix
+            ):
+                continue  # window not reached yet
             in_range = (
                 (state.start_unix is None or ct >= state.start_unix)
                 and (state.end_unix is None or ct <= state.end_unix)
@@ -452,7 +466,8 @@ def assemble_default_stop_conditions(
     `OldestInBatchBelowStartDate` + `CursorReset`. Search is excluded: its date
     bounds are server-enforced via the URL filter blob and results within the
     range are not strictly ordered, so neither condition is reliable.
-    `ConsecutiveOutOfRange` is opt-in via `params['max_consecutive_out_of_range']`.
+    `ConsecutiveOutOfRange` is opt-in via `params['max_consecutive_out_of_range']`;
+    for GroupTimeline it counts only posts older than the window.
     Order matters — `GraphQLError` runs first so forensics dump before
     anything else interprets the response.
 
@@ -487,7 +502,12 @@ def assemble_default_stop_conditions(
 
     max_consecutive = params.get("max_consecutive_out_of_range", -1)
     if isinstance(max_consecutive, int) and max_consecutive > 0:
-        conditions.append(ConsecutiveOutOfRange(max_consecutive))
+        # GroupTimeline walks back from the newest post, so posts newer than
+        # the window are feed not reached yet, not evidence it was passed.
+        conditions.append(ConsecutiveOutOfRange(
+            max_consecutive,
+            count_newer_than_window=(endpoint != "GroupTimeline"),
+        ))
 
     conditions.append(NoNewPostsStreak(params["max_no_progress_streak"]))
     conditions.append(MaxPostsReached(params.get("max_posts", -1)))
