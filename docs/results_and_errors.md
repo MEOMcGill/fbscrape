@@ -38,7 +38,9 @@ a stop outcome. When the GraphQL template is not captured in time, the session
 logs a warning with the page URL. If the URL contains `/checkpoint/`, or a
 captured GraphQL friendly name contains `Interstitial` or `Checkpoint`, the log
 says so. The result string and the worker's retry behaviour are unchanged; the
-log only tells an interstitial or checkpoint apart from a plain timeout.
+log only tells an interstitial or checkpoint apart from a plain timeout. The
+friendly-name check only works when `FB_NETWORK_CAPTURE_ALL=1` is set, because
+network capture is opt-in. Without it, only the URL check applies.
 
 ## What your `gather()` loop yields
 

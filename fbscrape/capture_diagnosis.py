@@ -10,11 +10,11 @@ Kept free of browser imports so it can be unit-tested without Camoufox.
 
 from typing import Iterable
 
-# A checkpoint page replaces the post in the browser, so the URL carries it.
+# Checkpoint pages are identified by this path segment in the page URL.
 CHECKPOINT_URL_MARKER = "/checkpoint/"
 
-# Friendly names of interstitial queries (for example the blocked-user
-# interstitial that appeared on the issue #18 post) mark the same condition.
+# GraphQL friendly names containing these markers are treated as interstitial
+# queries. Names are only recorded when FB_NETWORK_CAPTURE_ALL=1 is set.
 INTERSTITIAL_QUERY_MARKERS = ("Interstitial", "Checkpoint")
 
 
