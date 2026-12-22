@@ -33,6 +33,13 @@ Each high-level call resolves to a `ScrapingResult` with a `result` string:
 Always branch on `result` before trusting `data` — a resolved future does not
 imply a full, clean scrape.
 
+**`template_capture_timeout`** (hybrid `CommentsList`) is a retried failure, not
+a stop outcome. When the GraphQL template is not captured in time, the session
+logs a warning with the page URL. If the URL contains `/checkpoint/`, or a
+captured GraphQL friendly name contains `Interstitial` or `Checkpoint`, the log
+says so. The result string and the worker's retry behaviour are unchanged; the
+log only tells an interstitial or checkpoint apart from a plain timeout.
+
 ## What your `gather()` loop yields
 
 ```python

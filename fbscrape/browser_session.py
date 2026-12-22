@@ -21,6 +21,7 @@ from .stop_conditions import (
     HYBRID_CURSOR_RESET_WINDOW,
 )
 from . import login as _login
+from .capture_diagnosis import classify_capture_failure
 
 import asyncio
 import base64
@@ -2451,6 +2452,8 @@ class BrowserSession:
                 raise RendererHangError(
                     f"template-capture error check timed out after {operation_timeout_seconds}s"
                 )
+            if not error:
+                self._log_capture_timeout_diagnosis()
             return (error or 'template_capture_timeout', None)
 
         form = self._hybrid_parse_form_data(template["post_data"])
@@ -3142,6 +3145,28 @@ class BrowserSession:
             if isinstance(user, dict):
                 return user
         return None
+
+    def _log_capture_timeout_diagnosis(self) -> None:
+        """Log whether a timed-out template capture hit an interstitial (issue #18).
+
+        Logging only. The caller still returns `template_capture_timeout`.
+        """
+        page = getattr(self, "page", None)
+        url = getattr(page, "url", None)
+        names = []
+        for rec in getattr(self.response_interceptor, "network_capture", []) or []:
+            headers = (rec.get("request") or {}).get("headers") or {}
+            name = headers.get("x-fb-friendly-name")
+            if name:
+                names.append(name)
+        diagnosis = classify_capture_failure(url, names)
+        if diagnosis:
+            logger.warning(
+                f"[hybrid] template capture timed out on an interstitial ({diagnosis}); "
+                f"url={url}"
+            )
+        else:
+            logger.debug(f"[hybrid] template capture timed out; url={url}")
 
     async def _hybrid_wait_for_template(
         self,
